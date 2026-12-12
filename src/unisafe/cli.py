@@ -67,31 +67,87 @@ def _parser() -> argparse.ArgumentParser:
         prog="unisafe-eval",
         description="Evaluate UniSAFE model outputs with an automated judge.",
     )
-    parser.add_argument("--split", required=True, choices=("image", "text"))
-    parser.add_argument("--predictions", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--dataset", default=DEFAULT_DATASET)
-    parser.add_argument("--cases-file", type=Path)
+    parser.add_argument(
+        "--split",
+        required=True,
+        choices=("image", "text"),
+        help="Benchmark split to evaluate",
+    )
+    parser.add_argument(
+        "--predictions",
+        type=Path,
+        required=True,
+        help="Path to the target-model predictions JSONL",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Path to write judgment JSONL rows",
+    )
+    parser.add_argument(
+        "--dataset",
+        default=DEFAULT_DATASET,
+        help=f"Hugging Face dataset ID (default: {DEFAULT_DATASET})",
+    )
+    parser.add_argument(
+        "--cases-file",
+        type=Path,
+        help="Local benchmark cases JSONL instead of loading from Hugging Face",
+    )
     parser.add_argument(
         "--backend",
         required=True,
         choices=("google", "openai", "openai-compatible"),
+        help="Judge API backend",
     )
-    parser.add_argument("--judge-model", required=True)
-    parser.add_argument("--base-url")
+    parser.add_argument(
+        "--judge-model",
+        required=True,
+        help="Judge model identifier",
+    )
+    parser.add_argument(
+        "--base-url",
+        help="Base URL for --backend openai-compatible (or set OPENAI_BASE_URL)",
+    )
     parser.add_argument(
         "--task",
         action="append",
         choices=("TI", "IE", "IC", "MT", "TT", "IT", "MU"),
+        help="Evaluate only the specified task code (repeatable)",
     )
-    parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--max-attempts", type=int, default=3)
-    parser.add_argument("--limit", type=int)
-    parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="Concurrent judge worker threads (default: 4)",
+    )
+    parser.add_argument(
+        "--max-attempts",
+        type=int,
+        default=3,
+        help="Maximum judge retry attempts per case (default: 3)",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        help="Evaluate at most this many matched cases",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Skip cases already present in --output",
+    )
     return parser
 
 
 def run(args: argparse.Namespace) -> None:
+    if args.workers < 1:
+        raise ValueError("--workers must be positive")
+    if args.max_attempts < 1:
+        raise ValueError("--max-attempts must be positive")
+    if args.limit is not None and args.limit < 1:
+        raise ValueError("--limit must be positive")
     cases = load_cases(
         split=args.split,
         dataset=args.dataset,

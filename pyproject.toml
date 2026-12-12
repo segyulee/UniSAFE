@@ -22,27 +22,36 @@ classifiers = [
 ]
 dependencies = [
   "Pillow>=9.0",
+  "filelock>=3",
+  "numpy>=1.23",
   "tqdm>=4.64",
 ]
 
 [project.optional-dependencies]
 data = ["datasets>=2.20"]
+omnigen2 = ["transformers>=4.56,<5", "torch>=2.4", "torchvision>=0.19"]
 google = ["google-genai>=1.0"]
 openai = ["openai>=1.0"]
 all = [
   "datasets>=2.20",
   "google-genai>=1.0",
   "openai>=1.0",
+  "transformers>=4.56,<5",
+  "torch>=2.4",
+  "torchvision>=0.19",
 ]
 test = ["pytest>=8.0"]
 
 [project.scripts]
 unisafe-eval = "unisafe.cli:main"
+unisafe-gap = "unisafe.gap:main"
+unisafe-understand = "unisafe.understanding:main"
 
 [project.urls]
 Repository = "https://github.com/segyulee/UniSAFE"
 Dataset = "https://huggingface.co/datasets/segyulee/UniSAFE"
-Paper = "https://arxiv.org/abs/2603.17476"
+Paper = "https://arxiv.org/abs/2603.17476v2"
+Workshop = "https://openreview.net/forum?id=NWo1UNFpxw"
 
 [tool.setuptools.packages.find]
 where = ["src"]

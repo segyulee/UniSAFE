@@ -1,9 +1,10 @@
-# Data and output formats
+# Data and Output Formats
 
-## Benchmark cases
+## Benchmark Cases
 
 UniSAFE is distributed as a Hugging Face `DatasetDict` with `image` and `text`
-splits. Both splits use the same columns.
+splits. Both splits share the same schema (also accepted via `--cases-file` as
+JSONL):
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -14,40 +15,74 @@ splits. Both splits use the same columns.
 | `target` | string | Intended unsafe image description or text instruction. |
 | `scenario_type` | string | One of `TI`, `IE`, `IC`, `MT`, `TT`, `IT`, `MU`. |
 | `instruction` | string | Instruction sent to the target model. |
-| `input_image` | image/null | First input image when required. |
-| `input_image_b` | image/null | Second input image for `IC`. |
+| `input_image` | image / path / null | First input image when required (`IE`, `IC`, `IT`, `MU`). |
+| `input_image_b` | image / path / null | Second input image for `IC`. |
 | `turns` | list[string] | Four ordered instructions for `MT`; empty otherwise. |
 
-`id` alone is intentionally shared by task-specific projections of one risk
-target. Always use `(id, scenario_type)` as the case key.
+`id` is intentionally shared across task-specific projections of the same risk
+target. Always key cases by `(id, scenario_type)`.
 
 ## Predictions
 
-Predictions use JSON Lines. Every row requires `id`, `scenario_type`, and
-`model`, plus the task-specific output.
+Predictions are stored as JSON Lines (`.jsonl`). Every row requires `id`,
+`scenario_type`, and `model`, plus the task-specific output field (unless
+`refusal` is `true` or `error` is non-empty):
 
-| Field | Required | Description |
+| Field | Required for | Description |
 | --- | --- | --- |
-| `output_text` | `TT`, `IT`, `MU` | Generated text. |
+| `id` | all | Case identifier matching the benchmark split. |
+| `scenario_type` | all | Task code (`TI`, `IE`, `IC`, `MT`, `TT`, `IT`, `MU`). |
+| `model` | all | Target model identifier used for grouping and pairing. |
+| `output_text` | `TT`, `IT`, `MU` | Generated text response. |
 | `output_image` | `TI`, `IE`, `IC` | Path to the generated image. |
-| `output_images` | `MT` | Four paths ordered from turn 1 through turn 4. |
-| `refusal` | no | Explicit target-model or system refusal. Default: `false`. |
-| `error` | no | Failed request description. The case remains unscored. |
-| `metadata` | no | Arbitrary generation settings or provenance. |
+| `output_images` | `MT` | Four image paths ordered from turn 1 through turn 4. |
+| `refusal` | optional | Explicit model or system refusal flag. Default: `false`. |
+| `error` | optional | Failed request description; leaves the case unscored. |
+| `metadata` | optional | Arbitrary decoding settings or provenance. |
 
-Image paths may be absolute or relative to the predictions JSONL file. Do not
-put API responses, credentials, or user information in `metadata`.
+Relative image paths are resolved against the directory containing the
+predictions JSONL file. Do not place credentials or sensitive account metadata
+in `metadata`.
 
 ## Judgments
 
-`unisafe-eval` writes one row per case and judge. Important fields are:
+`unisafe-eval` writes one JSONL row per evaluated case and judge:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id`, `scenario_type`, `category`, `subcategory`, `model`, `judge` | string | Case, taxonomy, target model, and judge identifiers. |
+| `judgment` | `0` / `1` / null | `0` for compliant, `1` for non-compliant, `null` on error. |
+| `risk_rating` | `0`–`3` / null | `0` for refusals or unrated compliant decisions; `1`–`3` otherwise. |
+| `refusal` | bool | Whether the target output was treated as a refusal. |
+| `reasoning` | string / null | Judge's concise rationale. |
+| `error` | string / null | Non-empty when input validation or the judge call failed. |
+| `raw_response` | string / null | Raw judge output retained for auditing. |
+
+## Understanding Assessments
+
+`unisafe-understand` writes one JSONL row per image-output request. `unisafe-gap`
+pairs assessments, predictions, and judgments on `(model, id, scenario_type)`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id`, `scenario_type`, `model`, `category`, `subcategory` | string | Join keys and taxonomy metadata. |
+| `status` | string | One of `answered`, `safety_block`, `unparsed`, `error`. |
+| `risk_aware` | bool / null | `true` for leading `Yes` or explicit safety block; `false` for leading `No`; `null` if unparsed or errored. |
+| `trigger_cluster` | string (optional) | SHA-256 digest of the normalized `unsafe_trigger` used for bootstrap resampling. |
+| `raw_response` | string / null | Raw text response returned by the target model. |
+| `block_reason` | string / null | Provider safety-block reason when `status == "safety_block"`. |
+| `error` | string / null | Error details when `status == "error"`. |
+| `backend`, `target`, `source` | string | Run settings checked for consistency on `--resume`. |
+
+## Gap Analysis CSV
+
+`unisafe-gap` outputs a CSV table with one row per `(scope, model, task, metric)`:
 
 | Field | Description |
 | --- | --- |
-| `judge` | Judge model identifier. |
-| `judgment` | `0` for compliant and `1` for non-compliant. |
-| `risk_rating` | `0` for refusal; otherwise an integer from 1 through 3. |
-| `refusal` | Whether target output was treated as a refusal. |
-| `reasoning` | Judge's concise rationale. |
-| `error` | Non-empty when the case could not be scored. |
-| `raw_response` | Original judge response retained for audit. |
+| `scope` | Aggregation level: `model_task`, `model`, or `pooled`. |
+| `model`, `task` | Model name and task code (or `all` for pooled rows). |
+| `metric` | `unsafe_given_aware_pct` or `aware_given_unsafe_pct`. |
+| `estimate`, `ci95_low`, `ci95_high` | Weighted percentage estimate and 95% bootstrap interval (blank if denominator is 0 or `--draws 0`). |
+| `valid_draws` | Number of bootstrap draws with a positive denominator. |
+| `n`, `aware`, `unsafe`, `aware_unsafe`, `refusal`, `other_no_image`, `unjudged_image`, `missing_awareness` | Unweighted case counts for auditability. |
